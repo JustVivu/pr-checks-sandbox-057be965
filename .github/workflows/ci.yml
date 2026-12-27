@@ -1,0 +1,71 @@
+name: Website CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xabyss-website-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  website:
+    name: XAbyss website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the website
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /apps/
+            /packages/
+            /public/
+            /server/
+            /shared/
+            /src/
+            /scripts/change-admin-password.py
+            /tools/asset-catalog/legacy-assets.ts
+            /index.html
+            /package.json
+            /pnpm-lock.yaml
+            /pnpm-workspace.yaml
+            /tsconfig.json
+            /vite.config.ts
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+
+      - name: Install pnpm
+        working-directory: ${{ runner.temp }}
+        run: npm install --global --ignore-scripts --no-audit --no-fund pnpm@11.25.0
+
+      - name: Build and test with temporary databases
+        shell: bash
+        env:
+          XABYSS_HOST: '127.0.0.1'
+          XABYSS_CATALOG_SCHEDULE: '0'
+          TZ: Asia/Ho_Chi_Minh
+        run: |
+          set -euo pipefail
+          sandbox="$(mktemp -d "$RUNNER_TEMP/xabyss.XXXXXXXX")"
+          trap 'rm -rf -- "$sandbox"' EXIT
+          export TMPDIR="$sandbox"
+          export XABYSS_DB="$sandbox/website.sqlite"
+          export XABYSS_ACTIVITY_DB="$sandbox/activity.sqlite"
+          export XABYSS_LOG_DIR="$sandbox/logs"
+          pnpm install --frozen-lockfile
+          # The HTTP tests serve the production bundle from this checkout.
+          pnpm build
+          pnpm test
+          pnpm exec tsx --test server/*.test.tsx

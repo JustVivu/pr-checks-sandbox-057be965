@@ -1,0 +1,12 @@
+{
+  "name": "pr-checks-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node --check src/example.mjs",
+    "test": "tsx --test server/*.test.ts"
+  },
+  "devDependencies": {
+    "tsx": "4.21.0"
+  }
+}
